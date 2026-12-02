@@ -770,9 +770,10 @@
       <img id="card-modal-img" alt="">
       <p class="card-modal-hint" id="card-modal-hint"></p>
       <div class="card-modal-actions">
-        <button class="btn-primary" id="card-modal-copy" onclick="copyCardImage()"></button>
+        <button class="btn-secondary" id="card-modal-copy" onclick="copyCardImage()"></button>
         <button class="btn-primary" id="card-modal-share" onclick="shareCardFile()"></button>
-        <button class="btn-secondary" id="card-modal-dl" onclick="saveCardFile()"></button>
+        <button class="btn-primary" id="card-modal-dl" onclick="saveCardFile()"></button>
+        <button class="btn-secondary" id="card-modal-open" onclick="openCardInBrowser()"></button>
         <button class="btn-secondary" id="card-modal-close" onclick="closeCardModal()"></button>
       </div>
     </div>
@@ -794,10 +795,12 @@
     // Вставь сюда URL развёрнутого Google Apps Script Web App (или свой webhook).
     const QUIZ_PUBLIC_URL = "https://iehllmore.github.io/what-mushroom/";
     const QUIZ_TG_URL = "https://t.me/hate_mushroom_game_bot/quiz";
+    // Готовые карточки лежат рядом с сайтом: cards/ru/<id>.png и cards/en/<id>.png (нужны для скачивания внутри Telegram)
+    const CARDS_BASE = "https://iehllmore.github.io/what-mushroom/cards/";
     const TG = (window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData) ? window.Telegram.WebApp : null;
     const IS_TOUCH = (TG && ['android', 'ios'].includes(TG.platform)) || (window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
     const ANALYTICS_ENDPOINT = "https://script.google.com/macros/s/AKfycbzfqv5SgdJPSBlF1PoBp87Q75xgFL59hYnqPplxYYFWIRQ3eH5O9o1dOEnfIKI1BicURg/exec";
-    const QUIZ_VERSION = "v18";
+    const QUIZ_VERSION = "v24";
 
     // Для будущей статистики редкости (например: { truffle: 4.2, ... }) — пока пусто, бейдж скрыт.
     const RARITY_STATS = {};
@@ -848,14 +851,16 @@
         cardSavedToast: "Карточка сохранена!",
         tgShareBtn: "Отправить результат в Telegram",
         tgShareMsg: (c) => `Я — ${c.name_ru}, ${splitNote(c.title_ru).main} 🍄 А ты какой гриб?`,
-        cardHintTouch: "Зажми картинку пальцем → «Сохранить» или «Поделиться». А потом — в комменты!",
+        cardHintTouch: "Нажми «Скачать картинку» или зажми её пальцем → «Сохранить». А потом — в комменты!",
         cardHintDesktop: "Вот твоя карточка. Скопируй или скачай её — и кидай в комменты!",
         cardShareBtn: "Поделиться картинкой",
-        cardDlBtn: "Скачать файл",
+        cardDlBtn: "Скачать картинку",
+        cardOpenBtn: "Открыть в браузере",
+        cardOpenedToast: "Открыла картинку в браузере — сохрани её оттуда",
         cardCopyBtn: "Скопировать картинку",
         cardCopiedToast: "Картинка скопирована — вставь её в комменты (Ctrl+V)",
         cardCopyFail: "Не получилось скопировать — сделай скриншот 🙂",
-        cardHintTgDesktop: "Нажми «Скопировать картинку» и вставь её в комменты: Ctrl+V (или ⌘V на Mac).",
+        cardHintTgDesktop: "Нажми «Скачать картинку» — Telegram сохранит её. Потом кидай в комменты!",
         cardCloseBtn: "Закрыть",
         shareMsg: (c) => {
           const cleanDesc = formatStrikePlain(c.desc_ru);
@@ -899,14 +904,16 @@
         cardSavedToast: "Result card saved!",
         tgShareBtn: "Send my result on Telegram",
         tgShareMsg: (c) => `I'm ${c.name_en}, ${splitNote(c.title_en).main} 🍄 What mushroom are you?`,
-        cardHintTouch: "Press and hold the image → “Save” or “Share”. Then drop it in the comments!",
+        cardHintTouch: "Tap “Download image” or press and hold it → “Save”. Then drop it in the comments!",
         cardHintDesktop: "Here's your card. Copy or download it — and drop it in the comments!",
         cardShareBtn: "Share image",
-        cardDlBtn: "Download file",
+        cardDlBtn: "Download image",
+        cardOpenBtn: "Open in browser",
+        cardOpenedToast: "Opened the image in your browser — save it from there",
         cardCopyBtn: "Copy image",
         cardCopiedToast: "Image copied — paste it in the comments (Ctrl+V)",
         cardCopyFail: "Couldn't copy — just take a screenshot 🙂",
-        cardHintTgDesktop: "Click “Copy image” and paste it in the comments: Ctrl+V (or ⌘V on Mac).",
+        cardHintTgDesktop: "Click “Download image” — Telegram will save it. Then drop it in the comments!",
         cardCloseBtn: "Close",
         shareMsg: (c) => {
           const cleanDesc = formatStrikePlain(c.desc_en);
@@ -1144,6 +1151,7 @@
           run_id: currentRunId || makeRunId(),
           lang: lang,
           source: isTg ? 'telegram' : 'web',
+          platform: (window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.platform) || (IS_TOUCH ? 'mobile-web' : 'desktop-web'),
           answers: choices.map(i => (i === null ? 0 : i + 1)),
           winner_id: res.winner.id,
           winner_name: res.winner.name_ru,
@@ -1612,7 +1620,7 @@
       }
     }
 
-    let cardFile = null, cardBlob = null, cardUrl = '', cardName = '';
+    let cardFile = null, cardBlob = null, cardUrl = '', cardName = '', cardId = '';
     const CAN_COPY_IMAGE = !!(window.ClipboardItem && navigator.clipboard && navigator.clipboard.write);
 
     function openCardModal(canvas, c) {
@@ -1625,15 +1633,19 @@
       const copyBtn = document.getElementById('card-modal-copy');
       copyBtn.textContent = t.cardCopyBtn;
       // «Скопировать картинку» — главный путь в Telegram на компьютере (там скачивание и правый клик заблокированы)
-      copyBtn.style.display = (CAN_COPY_IMAGE && !IS_TOUCH) ? '' : 'none';
+      copyBtn.style.display = (CAN_COPY_IMAGE && !IS_TOUCH && !TG) ? '' : 'none';
       const shareBtn = document.getElementById('card-modal-share');
       const dlBtn = document.getElementById('card-modal-dl');
       shareBtn.textContent = t.cardShareBtn;
       dlBtn.textContent = t.cardDlBtn;
       document.getElementById('card-modal-close').textContent = t.cardCloseBtn;
       shareBtn.style.display = 'none';
-      // «Скачать файл» внутри Telegram не работает ни на телефоне, ни на компьютере — показываем только в браузере
-      dlBtn.style.display = TG ? 'none' : '';
+      // В Telegram скачиваем готовую карточку с сайта через сам Telegram; в браузере — обычным скачиванием
+      dlBtn.style.display = '';
+      cardId = c.id;
+      const openBtn = document.getElementById('card-modal-open');
+      openBtn.textContent = t.cardOpenBtn;
+      openBtn.style.display = (TG && TG.openLink) ? '' : 'none';
       cardFile = null; cardBlob = null;
       canvas.toBlob((blob) => {
         if (!blob) return;
@@ -1661,6 +1673,12 @@
       }
     }
 
+    function openCardInBrowser() {
+      if (!TG || !TG.openLink) return;
+      TG.openLink(`${CARDS_BASE}${lang}/${cardId}.png`);
+      showToast(UI_TEXT[lang].cardOpenedToast);
+    }
+
     function closeCardModal() {
       document.getElementById('card-modal').classList.remove('show');
     }
@@ -1671,6 +1689,14 @@
     }
 
     function saveCardFile() {
+      if (TG) {
+        const url = `${CARDS_BASE}${lang}/${cardId}.png`;
+        const canDownload = TG.downloadFile && TG.isVersionAtLeast && TG.isVersionAtLeast('8.0');
+        if (canDownload) {
+          try { TG.downloadFile({ url, file_name: cardName }); return; } catch (_) {}
+        }
+        if (TG.openLink) { TG.openLink(url); showToast(UI_TEXT[lang].cardOpenedToast); return; }
+      }
       const link = document.createElement('a');
       link.download = cardName;
       link.href = cardUrl;
