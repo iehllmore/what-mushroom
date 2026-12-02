@@ -638,12 +638,14 @@
       padding: 16px;
     }
     .card-modal.show { display: flex; }
+    .card-modal { overflow-y: auto; align-items: flex-start; }
     .card-modal-inner {
+      margin: auto 0;
       width: 100%; max-width: 440px;
       display: flex; flex-direction: column; gap: 12px; align-items: stretch;
     }
     .card-modal-inner img {
-      width: 100%; max-height: 62vh; object-fit: contain;
+      width: 100%; max-height: 56vh; object-fit: contain;
       border-radius: 14px; border: 1px solid var(--border);
       -webkit-touch-callout: default; user-select: auto;
     }
@@ -651,6 +653,15 @@
       margin: 0; text-align: center; font-size: 14px; line-height: 1.4; color: var(--text);
     }
     .card-modal-actions { display: flex; flex-direction: column; gap: 8px; }
+    .card-modal-back {
+      position: fixed; left: 10px; top: 50%; transform: translateY(-50%);
+      width: 44px; height: 44px; border-radius: 50%;
+      border: 1px solid var(--border-strong);
+      background: rgba(27, 34, 27, 0.92); color: var(--text);
+      font-size: 22px; line-height: 1; cursor: pointer; z-index: 121;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .card-modal-back:hover { border-color: var(--sage); }
 
     .footer { margin-top: 20px; text-align: center; font-size: 13px; color: var(--text-dim); }
     .footer a { color: var(--text-muted); text-decoration: none; border-bottom: 1px dashed var(--border-strong); }
@@ -766,6 +777,7 @@
 
   <div class="toast" id="toast">Скопировано!</div>
   <div class="card-modal" id="card-modal" onclick="if (event.target === this) closeCardModal()">
+    <button class="card-modal-back" id="card-modal-back" onclick="closeCardModal()" aria-label="Назад">←</button>
     <div class="card-modal-inner">
       <img id="card-modal-img" alt="">
       <p class="card-modal-hint" id="card-modal-hint"></p>
@@ -1659,6 +1671,7 @@
         } catch (_) {}
       }, 'image/png');
       document.getElementById('card-modal').classList.add('show');
+      if (TG && TG.BackButton) { try { TG.BackButton.onClick(closeCardModal); TG.BackButton.show(); } catch (_) {} }
     }
 
     function copyCardImage() {
@@ -1681,6 +1694,7 @@
 
     function closeCardModal() {
       document.getElementById('card-modal').classList.remove('show');
+      if (TG && TG.BackButton) { try { TG.BackButton.offClick(closeCardModal); TG.BackButton.hide(); } catch (_) {} }
     }
 
     function shareCardFile() {
