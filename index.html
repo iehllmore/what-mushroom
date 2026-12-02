@@ -770,6 +770,7 @@
       <img id="card-modal-img" alt="">
       <p class="card-modal-hint" id="card-modal-hint"></p>
       <div class="card-modal-actions">
+        <button class="btn-primary" id="card-modal-copy" onclick="copyCardImage()"></button>
         <button class="btn-primary" id="card-modal-share" onclick="shareCardFile()"></button>
         <button class="btn-secondary" id="card-modal-dl" onclick="saveCardFile()"></button>
         <button class="btn-secondary" id="card-modal-close" onclick="closeCardModal()"></button>
@@ -848,9 +849,13 @@
         tgShareBtn: "Отправить результат в Telegram",
         tgShareMsg: (c) => `Я — ${c.name_ru}, ${splitNote(c.title_ru).main} 🍄 А ты какой гриб?`,
         cardHintTouch: "Зажми картинку пальцем → «Сохранить» или «Поделиться». А потом — в комменты!",
-        cardHintDesktop: "Вот твоя карточка. Скачай её и кидай в комменты!",
+        cardHintDesktop: "Вот твоя карточка. Скопируй или скачай её — и кидай в комменты!",
         cardShareBtn: "Поделиться картинкой",
         cardDlBtn: "Скачать файл",
+        cardCopyBtn: "Скопировать картинку",
+        cardCopiedToast: "Картинка скопирована — вставь её в комменты (Ctrl+V)",
+        cardCopyFail: "Не получилось скопировать — сделай скриншот 🙂",
+        cardHintTgDesktop: "Нажми «Скопировать картинку» и вставь её в комменты: Ctrl+V (или ⌘V на Mac).",
         cardCloseBtn: "Закрыть",
         shareMsg: (c) => {
           const cleanDesc = formatStrikePlain(c.desc_ru);
@@ -895,9 +900,13 @@
         tgShareBtn: "Send my result on Telegram",
         tgShareMsg: (c) => `I'm ${c.name_en}, ${splitNote(c.title_en).main} 🍄 What mushroom are you?`,
         cardHintTouch: "Press and hold the image → “Save” or “Share”. Then drop it in the comments!",
-        cardHintDesktop: "Here's your card. Download it and drop it in the comments!",
+        cardHintDesktop: "Here's your card. Copy or download it — and drop it in the comments!",
         cardShareBtn: "Share image",
         cardDlBtn: "Download file",
+        cardCopyBtn: "Copy image",
+        cardCopiedToast: "Image copied — paste it in the comments (Ctrl+V)",
+        cardCopyFail: "Couldn't copy — just take a screenshot 🙂",
+        cardHintTgDesktop: "Click “Copy image” and paste it in the comments: Ctrl+V (or ⌘V on Mac).",
         cardCloseBtn: "Close",
         shareMsg: (c) => {
           const cleanDesc = formatStrikePlain(c.desc_en);
@@ -1603,25 +1612,32 @@
       }
     }
 
-    let cardFile = null, cardUrl = '', cardName = '';
+    let cardFile = null, cardBlob = null, cardUrl = '', cardName = '';
+    const CAN_COPY_IMAGE = !!(window.ClipboardItem && navigator.clipboard && navigator.clipboard.write);
 
     function openCardModal(canvas, c) {
       const t = UI_TEXT[lang];
       cardUrl = canvas.toDataURL('image/png');
       cardName = `mushroom-${c.id}.png`;
       document.getElementById('card-modal-img').src = cardUrl;
-      document.getElementById('card-modal-hint').textContent = IS_TOUCH ? t.cardHintTouch : t.cardHintDesktop;
+      document.getElementById('card-modal-hint').textContent =
+        IS_TOUCH ? t.cardHintTouch : (TG ? t.cardHintTgDesktop : t.cardHintDesktop);
+      const copyBtn = document.getElementById('card-modal-copy');
+      copyBtn.textContent = t.cardCopyBtn;
+      // «Скопировать картинку» — главный путь в Telegram на компьютере (там скачивание и правый клик заблокированы)
+      copyBtn.style.display = (CAN_COPY_IMAGE && !IS_TOUCH) ? '' : 'none';
       const shareBtn = document.getElementById('card-modal-share');
       const dlBtn = document.getElementById('card-modal-dl');
       shareBtn.textContent = t.cardShareBtn;
       dlBtn.textContent = t.cardDlBtn;
       document.getElementById('card-modal-close').textContent = t.cardCloseBtn;
       shareBtn.style.display = 'none';
-      // «Скачать файл» внутри мобильного Telegram не работает — там остаётся «зажми картинку»
-      dlBtn.style.display = (TG && IS_TOUCH) ? 'none' : '';
-      cardFile = null;
+      // «Скачать файл» внутри Telegram не работает ни на телефоне, ни на компьютере — показываем только в браузере
+      dlBtn.style.display = TG ? 'none' : '';
+      cardFile = null; cardBlob = null;
       canvas.toBlob((blob) => {
         if (!blob) return;
+        cardBlob = blob;
         try {
           const f = new File([blob], cardName, { type: 'image/png' });
           if (navigator.canShare && navigator.canShare({ files: [f] })) {
@@ -1631,6 +1647,18 @@
         } catch (_) {}
       }, 'image/png');
       document.getElementById('card-modal').classList.add('show');
+    }
+
+    function copyCardImage() {
+      const t = UI_TEXT[lang];
+      try {
+        const data = cardBlob || fetch(cardUrl).then(r => r.blob());
+        navigator.clipboard.write([new ClipboardItem({ 'image/png': data })])
+          .then(() => showToast(t.cardCopiedToast))
+          .catch(() => showToast(t.cardCopyFail));
+      } catch (_) {
+        showToast(t.cardCopyFail);
+      }
     }
 
     function closeCardModal() {
