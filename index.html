@@ -171,6 +171,22 @@
 
     .btn-secondary:hover { background: var(--bg-hover); border-color: var(--sage); }
 
+    /* Две кнопки «поделиться»: одинаково заметные, без заливки */
+    .btn-share {
+      width: 100%;
+      border: 1.5px solid var(--accent);
+      background: transparent;
+      color: var(--accent);
+      font-size: 15px;
+      font-weight: 700;
+      padding: 12px 16px;
+      border-radius: var(--radius-sm);
+      cursor: pointer;
+      transition: background 0.15s ease, transform 0.12s ease;
+    }
+    .btn-share:hover { background: rgba(229, 152, 56, 0.1); }
+    .btn-share:active { transform: scale(0.985); }
+
     /* Single title-page QR card */
     .qr-section {
       margin-top: 22px;
@@ -401,7 +417,7 @@
     }
 
     .result-latin {
-      font-style: italic;
+      font-style: normal;
       font-size: 14.5px;
       color: var(--text-muted);
       margin-bottom: 7px;
@@ -489,7 +505,8 @@
       gap: 6px;
     }
 
-    .passport-val.latin .val-main { font-style: italic; color: #e2dfd7; }
+    .passport-val.latin .val-main { font-style: normal; color: #e2dfd7; }
+    .result-latin i, .passport-val.latin i { font-style: italic; }
 
     /* Dedicated design chip for explanatory notes (no parentheses!) */
     .note-chip {
@@ -613,6 +630,28 @@
 
     .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 
+    .card-modal {
+      position: fixed; inset: 0; z-index: 120;
+      background: rgba(8, 10, 8, 0.96);
+      -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+      display: none; align-items: center; justify-content: center;
+      padding: 16px;
+    }
+    .card-modal.show { display: flex; }
+    .card-modal-inner {
+      width: 100%; max-width: 440px;
+      display: flex; flex-direction: column; gap: 12px; align-items: stretch;
+    }
+    .card-modal-inner img {
+      width: 100%; max-height: 62vh; object-fit: contain;
+      border-radius: 14px; border: 1px solid var(--border);
+      -webkit-touch-callout: default; user-select: auto;
+    }
+    .card-modal-hint {
+      margin: 0; text-align: center; font-size: 14px; line-height: 1.4; color: var(--text);
+    }
+    .card-modal-actions { display: flex; flex-direction: column; gap: 8px; }
+
     .footer { margin-top: 20px; text-align: center; font-size: 13px; color: var(--text-dim); }
     .footer a { color: var(--text-muted); text-decoration: none; border-bottom: 1px dashed var(--border-strong); }
     .footer a:hover { color: var(--accent); }
@@ -713,8 +752,8 @@
         <div class="runner-up" id="ui-runner-up"></div>
 
         <div class="share-grid">
-          <button class="btn-primary" id="ui-copy-btn" onclick="copyShareText()">Поделиться</button>
-          <button class="btn-secondary" id="ui-card-btn" onclick="downloadCard()">Скачать карточку (PNG)</button>
+          <button class="btn-share" id="ui-copy-btn" onclick="copyShareText()">Поделиться</button>
+          <button class="btn-share" id="ui-card-btn" onclick="downloadCard()">Скачать карточку (PNG)</button>
         </div>
         <button class="btn-secondary" id="ui-retake-btn" onclick="startQuiz()">Пройти ещё раз</button>
       </div>
@@ -726,6 +765,17 @@
   </div>
 
   <div class="toast" id="toast">Скопировано!</div>
+  <div class="card-modal" id="card-modal" onclick="if (event.target === this) closeCardModal()">
+    <div class="card-modal-inner">
+      <img id="card-modal-img" alt="">
+      <p class="card-modal-hint" id="card-modal-hint"></p>
+      <div class="card-modal-actions">
+        <button class="btn-primary" id="card-modal-share" onclick="shareCardFile()"></button>
+        <button class="btn-secondary" id="card-modal-dl" onclick="saveCardFile()"></button>
+        <button class="btn-secondary" id="card-modal-close" onclick="closeCardModal()"></button>
+      </div>
+    </div>
+  </div>
   <canvas id="share-canvas" width="1080" height="1440" style="display:none"></canvas>
 
   <script>
@@ -742,8 +792,11 @@
     // Скрытый сбор статистики ответов и результатов (игроку не показывается).
     // Вставь сюда URL развёрнутого Google Apps Script Web App (или свой webhook).
     const QUIZ_PUBLIC_URL = "https://iehllmore.github.io/what-mushroom/";
+    const QUIZ_TG_URL = "https://t.me/hate_mushroom_game_bot/quiz";
+    const TG = (window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData) ? window.Telegram.WebApp : null;
+    const IS_TOUCH = (TG && ['android', 'ios'].includes(TG.platform)) || (window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
     const ANALYTICS_ENDPOINT = "https://script.google.com/macros/s/AKfycbzfqv5SgdJPSBlF1PoBp87Q75xgFL59hYnqPplxYYFWIRQ3eH5O9o1dOEnfIKI1BicURg/exec";
-    const QUIZ_VERSION = "v17";
+    const QUIZ_VERSION = "v18";
 
     // Для будущей статистики редкости (например: { truffle: 4.2, ... }) — пока пусто, бейдж скрыт.
     const RARITY_STATS = {};
@@ -768,7 +821,7 @@
         title: "Какой ты гриб?",
         intro: "Мы не можем понять человеческим языком жизнь грибов, поэтому приводим типичный человеческий день для сравнения. 10 вопросов — и ты узнаешь, какой ты гриб.",
         start: "Начать день",
-        qrQuizTitle: "Ссылка на этот тест",
+        qrQuizTitle: "Скопировать ссылку на тест (веб-версия)",
         qrQuizSub: "поделиться с друзьями",
         qrQuizStub: "qr_quiz.png",
         quizLinkCopied: "Ссылка на тест скопирована!",
@@ -786,12 +839,19 @@
         kEnemies: "Не переносит",
         rarityLabel: (x) => `Редкость: ${x}% прошедших`,
         runnerUp: (name, sub) => `Ближайший сосед по грибнице: <strong>${name}</strong> — ${sub}`,
-        copyBtn: "Поделиться",
-        cardBtn: "Скачать карточку (PNG)",
+        copyBtn: "Скопировать результат",
+        cardBtn: "Сохранить картинкой",
         retakeBtn: "Пройти ещё раз",
         footer: "Сделано для подписчиков канала",
         copiedToast: "Результат скопирован!",
         cardSavedToast: "Карточка сохранена!",
+        tgShareBtn: "Отправить результат в Telegram",
+        tgShareMsg: (c) => `Я — ${c.name_ru}, ${splitNote(c.title_ru).main} 🍄 А ты какой гриб?`,
+        cardHintTouch: "Зажми картинку пальцем → «Сохранить» или «Поделиться». А потом — в комменты!",
+        cardHintDesktop: "Вот твоя карточка. Скачай её и кидай в комменты!",
+        cardShareBtn: "Поделиться картинкой",
+        cardDlBtn: "Скачать файл",
+        cardCloseBtn: "Закрыть",
         shareMsg: (c) => {
           const cleanDesc = formatStrikePlain(c.desc_ru);
           const p = c.passport;
@@ -808,7 +868,7 @@
         title: "What Mushroom Are You?",
         intro: "We can’t understand fungal life in human terms, so let’s walk through a typical human day for comparison. 10 questions — and you’ll find out what mushroom you are.",
         start: "Start the day",
-        qrQuizTitle: "Link to this quiz",
+        qrQuizTitle: "Copy quiz link (web version)",
         qrQuizSub: "share with friends",
         qrQuizStub: "qr_quiz.png",
         quizLinkCopied: "Quiz link copied!",
@@ -826,12 +886,19 @@
         kEnemies: "Can’t stand",
         rarityLabel: (x) => `Rarity: ${x}% of players`,
         runnerUp: (name, sub) => `Closest mycelial neighbor: <strong>${name}</strong> — ${sub}`,
-        copyBtn: "Share",
-        cardBtn: "Download Card (PNG)",
+        copyBtn: "Copy result",
+        cardBtn: "Save as image",
         retakeBtn: "Take again",
         footer: "Created for subscribers of",
         copiedToast: "Copied to clipboard!",
         cardSavedToast: "Result card saved!",
+        tgShareBtn: "Send my result on Telegram",
+        tgShareMsg: (c) => `I'm ${c.name_en}, ${splitNote(c.title_en).main} 🍄 What mushroom are you?`,
+        cardHintTouch: "Press and hold the image → “Save” or “Share”. Then drop it in the comments!",
+        cardHintDesktop: "Here's your card. Download it and drop it in the comments!",
+        cardShareBtn: "Share image",
+        cardDlBtn: "Download file",
+        cardCloseBtn: "Close",
         shareMsg: (c) => {
           const cleanDesc = formatStrikePlain(c.desc_en);
           const p = c.passport;
@@ -878,6 +945,23 @@
       return `<span class="val-main">${escapeHtml(main)}</span><span class="note-chip">${escapeHtml(note)}</span>`;
     }
 
+    // Латинские названия: род и вид курсивом; spp., SCOBY, «/» и русские слова — прямым
+    const LATIN_UPRIGHT = new Set(['formerly', 'fungus', 'algae', 'symbiosis']);
+    function latinTokens(str) {
+      return String(str).split(/(\s+)/).filter(x => x !== '').map(w => ({
+        t: w,
+        it: /^[A-Za-z][a-z]+[,;:]?$/.test(w) && !LATIN_UPRIGHT.has(w.toLowerCase().replace(/[,;:]$/, ''))
+      }));
+    }
+    function latinHTML(str) {
+      return latinTokens(str).map(x => x.it ? `<i>${escapeHtml(x.t)}</i>` : escapeHtml(x.t)).join('');
+    }
+    function renderLatinValue(str) {
+      const { main, note } = splitNote(str);
+      if (!note) return `<span class="val-main">${latinHTML(main)}</span>`;
+      return `<span class="val-main">${latinHTML(main)}</span><span class="note-chip"><span>${latinHTML(note)}</span></span>`;
+    }
+
     function renderRelationValue(str) {
       const { main, note } = splitNote(str);
       if (!note) return `<span class="rel-main">${escapeHtml(main)}</span>`;
@@ -899,6 +983,20 @@
     function makeRunId() {
       if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
       return 'run_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 10);
+    }
+
+    function getClientId() {
+      const key = 'hateshroom_client_id';
+      try {
+        let cid = localStorage.getItem(key);
+        if (!cid) {
+          cid = makeRunId();
+          localStorage.setItem(key, cid);
+        }
+        return cid;
+      } catch (_) {
+        return makeRunId();
+      }
     }
 
     function renderQrStubSVG() {
@@ -1033,6 +1131,7 @@
         const payload = {
           ts: new Date().toISOString(),
           v: QUIZ_VERSION,
+          client_id: getClientId(),
           run_id: currentRunId || makeRunId(),
           lang: lang,
           source: isTg ? 'telegram' : 'web',
@@ -1183,12 +1282,12 @@
       const titleMain = splitNote(lang === 'ru' ? winner.title_ru : winner.title_en).main;
 
       document.getElementById('ui-res-name').textContent = lang === 'ru' ? winner.name_ru : winner.name_en;
-      document.getElementById('ui-res-latin').textContent = latinMain;
+      document.getElementById('ui-res-latin').innerHTML = latinHTML(latinMain);
       document.getElementById('ui-res-sub').textContent = titleMain;
       document.getElementById('ui-res-desc').innerHTML = formatRichText(lang === 'ru' ? winner.desc_ru : winner.desc_en);
 
       const p = winner.passport;
-      document.getElementById('ui-v-latin').innerHTML = renderPassportValue(latinRaw);
+      document.getElementById('ui-v-latin').innerHTML = renderLatinValue(latinRaw);
       document.getElementById('ui-v-habitat').innerHTML = renderPassportValue(lang === 'ru' ? p.habitat_ru : p.habitat_en);
       document.getElementById('ui-v-season').innerHTML = renderPassportValue(lang === 'ru' ? p.season_ru : p.season_en);
       document.getElementById('ui-k-friends').textContent = getFriendsLabel(winner);
@@ -1220,23 +1319,23 @@
       if (!lastResult) return;
       const t = UI_TEXT[lang];
       const text = t.shareMsg(lastResult.winner);
-      const fallbackCopy = () => {
-        navigator.clipboard.writeText(text).then(() => showToast(t.copiedToast)).catch(() => {
-          const ta = document.createElement('textarea');
-          ta.value = text;
-          document.body.appendChild(ta);
-          ta.select();
-          document.execCommand('copy');
-          document.body.removeChild(ta);
-          showToast(t.copiedToast);
-        });
+      const legacyCopy = () => {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        ta.setSelectionRange(0, text.length);
+        try { document.execCommand('copy'); } catch (_) {}
+        document.body.removeChild(ta);
+        showToast(t.copiedToast);
       };
-      if (navigator.share) {
-        navigator.share({ title: t.title, text }).catch((err) => {
-          if (err && err.name !== 'AbortError') fallbackCopy();
-        });
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(() => showToast(t.copiedToast)).catch(legacyCopy);
       } else {
-        fallbackCopy();
+        legacyCopy();
       }
     }
 
@@ -1262,6 +1361,21 @@
         y += lineH;
       }
       return y;
+    }
+
+    // Латынь на карточке: курсив для рода/вида, прямой для spp., SCOBY и т.п.
+    function cardLatin(ctx, text, x, y, maxW, lineH, size, paint) {
+      const fontFor = it => `${it ? 'italic ' : ''}${size}px sans-serif`;
+      let cx = x;
+      for (const tok of latinTokens(text)) {
+        ctx.font = fontFor(tok.it);
+        const w = ctx.measureText(tok.t).width;
+        if (/^\s+$/.test(tok.t)) { cx += w; continue; }
+        if (cx + w > x + maxW && cx > x) { cx = x; y += lineH; }
+        if (paint) ctx.fillText(tok.t, cx, y);
+        cx += w;
+      }
+      return y + lineH;
     }
 
     // Одна функция и меряет, и рисует (paint=false — только посчитать высоту)
@@ -1344,9 +1458,8 @@
       ctx.font = `bold ${nameSize}px sans-serif`;
       ctx.fillStyle = '#f2efe9';
       let hy = cardWrap(ctx, d.name, tx, y + nameSize, tw, Math.round(nameSize * 1.12), paint);
-      ctx.font = `italic ${sz(28)}px sans-serif`;
       ctx.fillStyle = '#a6aba2';
-      hy = cardWrap(ctx, d.latin, tx, hy + sz(6), tw, sz(36), paint);
+      hy = cardLatin(ctx, d.latin, tx, hy + sz(6), tw, sz(36), sz(28), paint);
       ctx.font = `bold ${sz(33)}px sans-serif`;
       ctx.fillStyle = '#e59838';
       hy = cardWrap(ctx, d.sub, tx, hy + sz(14), tw, sz(42), paint);
@@ -1474,11 +1587,7 @@
         const top = 96 + Math.max(0, Math.round((avail - h) / 2));
         cardLayout(ctx, d, s, top, true, img);
 
-        const link = document.createElement('a');
-        link.download = `mushroom-${c.id}.png`;
-        link.href = canvas.toDataURL('image/png');
-        link.click();
-        showToast(t.cardSavedToast);
+        openCardModal(canvas, c);
       };
 
       const el = new Image();
@@ -1494,7 +1603,55 @@
       }
     }
 
+    let cardFile = null, cardUrl = '', cardName = '';
+
+    function openCardModal(canvas, c) {
+      const t = UI_TEXT[lang];
+      cardUrl = canvas.toDataURL('image/png');
+      cardName = `mushroom-${c.id}.png`;
+      document.getElementById('card-modal-img').src = cardUrl;
+      document.getElementById('card-modal-hint').textContent = IS_TOUCH ? t.cardHintTouch : t.cardHintDesktop;
+      const shareBtn = document.getElementById('card-modal-share');
+      const dlBtn = document.getElementById('card-modal-dl');
+      shareBtn.textContent = t.cardShareBtn;
+      dlBtn.textContent = t.cardDlBtn;
+      document.getElementById('card-modal-close').textContent = t.cardCloseBtn;
+      shareBtn.style.display = 'none';
+      // «Скачать файл» внутри мобильного Telegram не работает — там остаётся «зажми картинку»
+      dlBtn.style.display = (TG && IS_TOUCH) ? 'none' : '';
+      cardFile = null;
+      canvas.toBlob((blob) => {
+        if (!blob) return;
+        try {
+          const f = new File([blob], cardName, { type: 'image/png' });
+          if (navigator.canShare && navigator.canShare({ files: [f] })) {
+            cardFile = f;
+            shareBtn.style.display = '';
+          }
+        } catch (_) {}
+      }, 'image/png');
+      document.getElementById('card-modal').classList.add('show');
+    }
+
+    function closeCardModal() {
+      document.getElementById('card-modal').classList.remove('show');
+    }
+
+    function shareCardFile() {
+      if (!cardFile) return;
+      navigator.share({ files: [cardFile], text: QUIZ_TG_URL }).catch(() => {});
+    }
+
+    function saveCardFile() {
+      const link = document.createElement('a');
+      link.download = cardName;
+      link.href = cardUrl;
+      link.click();
+      showToast(UI_TEXT[lang].cardSavedToast);
+    }
+
     document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') closeCardModal();
       if (!document.getElementById('view-quiz').classList.contains('active')) return;
       const num = parseInt(e.key, 10);
       if (num >= 1 && num <= DATA.questions[currentQ].options.length) {
